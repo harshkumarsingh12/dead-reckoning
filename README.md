@@ -128,7 +128,7 @@ cd dead-reckoning
 pip install -e ".[dev]"
 pre-commit install
 
-pytest -q          # 62 passed, 8 xfailed  — the xfails are the work remaining
+pytest -q          # 136 passed, 1 xfailed — the xfail is the work remaining
 ```
 
 Run the live stack:
@@ -183,27 +183,38 @@ Two structural guarantees, both enforced by tests rather than by good intentions
 
 ## Development status
 
-Past scaffolding. **M3 (ESKF fusion) is fully done.** M4 (the live demo) is nearly
-there — the Android streamer, the gateway, and the entire web UI (live socket, map,
-telemetry strip, post-run report panel) are all implemented and verified against a
-real running stack, not just typechecked. M0/M1 are mostly done; **M2's pipeline is
-implemented and unit-tested** (causal TCN, Gaussian-NLL covariance head, random-yaw
-augmentation, the shared `prepare_window`/`resample_uniform` preprocessing, ONNX
-export + int8 quantization, the model-only trajectory baseline, and the calibration
-coverage gate) but **not yet trained on anything real** — it's still waiting on
-RoNIN/OxIOD dataset access, and no own recordings exist yet either.
+**Post-hackathon.** The SIH 2026 demo didn't work on the day, and the project continues
+with no deadline. The goals: make it work to measured accuracy targets, release it as
+open source, and possibly write it up as research.
 
-What's left in M4 needs real-world inputs, not more code: the actual SIH venue's
-bounding box for the offline tiles (a KIIT-campus practice build already exists and is
-verified), a recorded session to enable replay, and the team physically rehearsing the
-3-minute arc.
+**Where it honestly stands:**
+
+- **Every component is implemented and unit-tested:** clocks, the reorder buffer, the
+  session format, shared preprocessing, AHRS, the magnetometer triple gate, the
+  baselines, the ESKF, the evaluation harness, the gateway, the Android streamer and the
+  web UI.
+- **The learned model is trained.** On OxIOD's held-out trials, model-only integration
+  drifts 0.57% against PDR's 9.21%, and it runs in about 9.5 ms per window. Its
+  uncertainty is still overconfident (coverage 0.53/0.56 against the 0.68 target). See
+  [docs/EVALUATION.md](docs/EVALUATION.md).
+- **The integrated system has not been run yet.** Neither the live gateway nor `dr-eval`
+  feeds the model's velocity into the filter, and `dr-eval`'s ground truth is currently
+  the filter's own estimate. One shared wiring, `dr_core.pipeline.DeadReckoner`, is the
+  first big piece of work (#92).
+
+The plan is phased P0–P8: reset, one pipeline, ground truth and data, model accuracy,
+fusion accuracy, the live laptop system, a standalone phone app, an open-source v1.0,
+and an optional paper. Targets are stated as numbers: < 2% drift on surveyed loops,
+calibrated uncertainty, NIS/NEES in bounds. Each deliverable is a GitHub issue in its
+milestone.
 
 Every unimplemented acceptance criterion is a real test, marked `xfail(strict=True)`
 with its milestone and owner in the reason string. Implementing the feature makes the
 test pass, which turns CI **red** until the marker is removed — so nothing can be
 silently claimed as done. CI posts the remaining count per owner on every run.
 
-Milestones, exit criteria, and per-deliverable status: [docs/ROADMAP.md](docs/ROADMAP.md).
+Roadmap, decisions and targets: [docs/ROADMAP.md](docs/ROADMAP.md). Spec:
+[docs/BUILD_PLAN.md §15](docs/BUILD_PLAN.md).
 
 ---
 

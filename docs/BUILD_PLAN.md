@@ -356,4 +356,86 @@ Ordered to produce an end-to-end trajectory early, then improve. Demoable path b
 
 ---
 
+## 15. Post-hackathon scope (v3, Dec 2026)
+
+The hackathon demo did not work on the day. Every component in sections 6–9 exists and
+is tested, but the integrated chain was never run: the gateway and the eval CLI each
+wired the filter separately and incompletely (neither calls the learned-velocity
+update), and the eval CLI's ground truth was the filter's own estimate. This section
+extends the plan for the open-ended phase after the hackathon. Phases and issues:
+`docs/ROADMAP.md`.
+
+### 15.1 End product
+
+1. **Laptop pipeline first.** Phone → gateway → web, as in section 2, proven against the
+   targets in 15.3 on surveyed loops.
+2. **Standalone phone second.** The same ONNX model, plus a Kotlin port of the filter,
+   on the phone. Python stays the reference implementation, and the Kotlin port is held
+   to it by golden-vector parity tests generated from real sessions. Behaviour changes
+   land in Python first.
+
+### 15.2 One filter wiring: `dr_core.pipeline.DeadReckoner`
+
+A synchronous class in `dr_core`, so the inward-only import rule holds. Session messages
+(`ImuSample`, `GpsFix`, `SessionEvent`) go in; `FilterState` plus diagnostics (per-channel
+NIS, ZUPT/ZARU flags, mag verdict, model sigma, baseline positions) come out. It
+composes existing components only:
+
+```
+ImuSample/GpsFix ─► ReorderBuffer (~300 ms, capture time)
+                     │
+                     ├─► AhrsFilter ─► world-frame yaw rate ─► Eskf.predict
+                     ├─► StationaryDetector ─► Eskf.update_zupt / update_zaru
+                     ├─► resample_uniform + prepare_window ─► VelocityModelRuntime
+                     │                                          ─► Eskf.update_velocity
+                     ├─► MagGate ─► Eskf.update_magnetometer
+                     ├─► GpsFix (when enabled) ─► Eskf.update_gps
+                     └─► RawIntegrator · PdrTracker · ModelOnlyIntegrator (baselines)
+```
+
+- **Both callers are thin.** `services/gateway/hub.py` (live) and `dr_core.eval.cli`
+  (offline) call it and contain no filter wiring of their own, so the number on screen
+  and the number in the report come from the same code. A parity test on the golden run
+  enforces this.
+- **The model is optional.** `None` means no velocity update, so CI and model-free
+  development keep working.
+- **One ENU origin**, owned by the pipeline and read by the gateway. Every chi-square
+  gate, including GPS course over ground, logs its NIS.
+
+### 15.3 Targets
+
+On surveyed indoor loops (measured corners, corner-tap events), held out from tuning:
+
+| Metric | Target |
+|---|---|
+| Drift (final error / distance) | < 2%, hand and pocket |
+| RTE over 60 s | ≤ 1.5 m |
+| Coverage @ 1σ | 0.68 ± 0.05 per carry position |
+| NIS / NEES | within chi-square bounds, every channel |
+
+### 15.4 Ground truth, in order of preference
+
+1. Surveyed loop corners.
+2. Dataset truth (OxIOD Vicon, RoNIN Tango) for benchmark recordings.
+3. GPS converted to ENU, filtered by reported accuracy. **Weak truth**, and labelled as
+   such in every report. The estimate under evaluation runs with GPS disabled whenever
+   GPS is the truth.
+
+The filter's own estimate is never truth.
+
+### 15.5 Data release
+
+Own recordings are published location-shifted (a fixed lat/lon offset applied to every
+fix and the session origin; IMU data and timing untouched) under CC-BY-4.0, after
+written consent from every walker. Hosted on Zenodo with a DOI, not in git (only the
+golden run is committed, and it is shifted too).
+
+### 15.6 Research option
+
+The evaluation is held to paper standard: at least two public benchmarks, surveyed own
+loops, ablations (window, augmentation, frame, model size), and reproducible commands.
+The decision to write it up is taken on the P4 results.
+
+---
+
 *Bottom line: keep the original plan's discipline; wire heading into the velocity update, prove the covariance is honest, own the clocks, and make the demo survive a dead network. The core chain done cleanly, with real and provably honest numbers, beats six half-built features.*

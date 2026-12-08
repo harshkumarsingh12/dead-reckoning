@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, StrictBool
 
 from dr_core import __version__
 from services.gateway.hub import Hub
@@ -44,6 +45,10 @@ if TYPE_CHECKING:
 # hotspot, so a localhost-only bind makes the entire transport unusable.
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
+
+
+class GpsControl(BaseModel):
+    enabled: StrictBool
 
 
 def create_app(
@@ -214,8 +219,8 @@ def _register_control(app: FastAPI, hub: Hub) -> None:
     """POST /control/* -- GPS toggle and replay control, driven by the demo UI."""
 
     @app.post("/control/gps")
-    async def control_gps(payload: dict[str, bool]) -> dict[str, bool]:
-        hub.set_gps_enabled(bool(payload.get("enabled", True)))
+    async def control_gps(payload: GpsControl) -> dict[str, bool]:
+        hub.set_gps_enabled(payload.enabled)
         return {"enabled": hub.gps_enabled}
 
     @app.post("/control/replay")

@@ -99,13 +99,16 @@ def test_gps_toggle_is_reflected_in_the_telemetry_stream() -> None:
     """The demo's central gesture. Judges must see cause and effect immediately."""
     with TestClient(create_app()) as client:
         assert client.post("/control/gps", json={"enabled": False}).status_code == 200
+        for invalid in ({}, {"enabled": "true"}, {"enabled": 1}, {"enabled": None}):
+            assert client.post("/control/gps", json=invalid).status_code == 422
         with (
             client.websocket_connect("/live") as live_ws,
             client.websocket_connect("/ingest") as ingest_ws,
         ):
             ingest_ws.send_json(_SAMPLE_GPS_FIX)
             frame = live_ws.receive_json()
-    assert frame["gps_enabled"] is False
+        assert frame["gps_enabled"] is False
+        assert client.post("/control/gps", json={"enabled": True}).json() == {"enabled": True}
 
 
 def _imu_tick(t_ns: int, *, w_z: float = 0.0) -> dict[str, object]:

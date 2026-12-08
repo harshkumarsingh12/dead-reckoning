@@ -29,6 +29,31 @@ Writes to `reports/<run_id>/`:
 Exit codes are a contract, so CI can depend on them: `0` every target met, `1` a target
 missed, `2` bad usage.
 
+> **Known-invalid until #93 and #92 land.** Today `dr-eval` builds its "truth" from the
+> filter's own state at GPS times (and from the estimate itself with `--no-gps`), runs
+> no learned-velocity update and no ZUPT/ZARU, and passes no baselines. Its ATE and
+> drift numbers compare the filter with itself and must not be quoted. The M2 results
+> below come from `scripts/evaluate_model.py`, which uses dataset truth and is not
+> affected.
+
+---
+
+## Ground truth
+
+Where truth comes from decides whether a number means anything. In order of preference:
+
+| Source | When | Quality |
+|---|---|---|
+| **Surveyed loop corners** | Own indoor loops: measured corner coordinates + `corner_N` tap events (#98) | Strong, the target numbers are quoted against this |
+| **Dataset truth** | OxIOD (Vicon), RoNIN (Tango) | Strong, the public-benchmark numbers |
+| **GPS in ENU** | Outdoor own walks, filtered by `accuracy_m` | **Weak** (±5–30 m), labelled as weak in every report |
+
+Two rules:
+
+- **The filter's own estimate is never truth.**
+- When GPS is the truth, the estimate under evaluation runs **with GPS disabled**.
+  Otherwise the test is circular.
+
 ---
 
 ## Metrics
@@ -75,16 +100,20 @@ Report it. A team that noticed and said so is more credible than one that did no
 
 ## Targets
 
-On a 100–300 m indoor loop with surveyed corner points.
+On a 100–300 m indoor loop with surveyed corner points, held out from all tuning.
 
-| Metric | Acceptable | Strong |
-|---|---|---|
-| Drift (final error / distance) | < 5% | < 2–3% |
-| RTE over 60 s | a few metres | 1–2 m |
-| NIS / NEES | within bounds on all channels | same, across carry positions |
-| Model coverage @ 1σ | ~68% | holds across carry positions |
-| Inference per window | < 10 ms (laptop, ONNX) | on-device viable |
-| Raw-integration baseline | > 100% | (contrast, not a target) |
+The **Post-hackathon target** column is the bar for P4/P5 (`docs/ROADMAP.md`,
+BUILD_PLAN §15.3). The hackathon columns stay for the history.
+
+| Metric | Hackathon: acceptable | Hackathon: strong | **Post-hackathon target** |
+|---|---|---|---|
+| Drift (final error / distance) | < 5% | < 2–3% | **< 2%, hand and pocket** |
+| RTE over 60 s | a few metres | 1–2 m | **≤ 1.5 m** |
+| NIS / NEES | within bounds on all channels | same, across carry positions | **within bounds, every channel and carry** |
+| Model coverage @ 1σ | ~68% | holds across carry positions | **0.68 ± 0.05 per carry position** |
+| Inference per window | < 10 ms (laptop, ONNX) | on-device viable | **< 10 ms laptop; measured on-device (P6)** |
+| Public benchmarks | — | — | **competitive with published RoNIN/TLIO ATE on OxIOD and RoNIN** |
+| Raw-integration baseline | > 100% | (contrast, not a target) | (contrast, not a target) |
 
 ---
 

@@ -1,19 +1,121 @@
 # Roadmap
 
-Ordered to produce an end-to-end trajectory early, then improve it. Demoable by M1, the
-hardened demo by M4.
+The SIH 2026 hackathon is over. The demo didn't work on the day, and this roadmap is
+the plan for making the system actually work, releasing it as open source, and keeping a
+research write-up possible. There is no deadline; the order is chosen so that each phase
+produces something measurable before the next one depends on it.
 
-Exit criteria are copied verbatim from [BUILD_PLAN.md](BUILD_PLAN.md) §10. They are
-acceptance criteria, not aspirations: each one has a `strict=True` xfail test carrying
-its owner, and CI prints the remaining count as a burndown table on every run.
-
-> **Dates are not filled in.** Set them from the actual SIH internal-hackathon and
-> grand-finale dates and commit that in the same PR — a roadmap with no dates on it
-> stops being a plan and becomes a wish list.
+Every deliverable is a GitHub issue in the matching **P0–P8 milestone**. This page is
+the map; the issues are the source of truth for status.
 
 ---
 
-## M0 — Harness and time
+## Why the demo didn't work
+
+Each component exists and is unit-tested. **The full system has never run as one.**
+
+| | Live gateway (`services/gateway/hub.py`) | Offline eval (`dr_core/eval/cli.py`) |
+|---|---|---|
+| Learned velocity (`Eskf.update_velocity`) | not called | not called |
+| ZUPT / ZARU | yes | **no** |
+| Yaw rate | raw `w_body[2]` | raw `w_body[2]` |
+| Magnetometer gate + heading | no | no |
+| Reorder buffer | no | yes |
+| Baselines | no | no |
+| Ground truth | — | **the filter's own estimate** (#93) |
+
+So the trained model (0.57% drift model-only on OxIOD) has never been measured *inside
+the filter* on a real recording, and every dr-eval number so far compares the filter
+with itself. With GPS off, the live dot coasts on a constant-velocity model and is
+corrected only while the walker stands still.
+
+The root-cause fix is one wiring used by both callers: `dr_core.pipeline.DeadReckoner`
+(#92, spec in [BUILD_PLAN.md §15](BUILD_PLAN.md)).
+
+---
+
+## Decisions
+
+- **Product:** laptop pipeline first (phone → gateway → web), proven accurate. Then a
+  standalone Android app running the same model and filter on the phone.
+- **Research:** the evaluation is built to paper standard (public benchmarks, surveyed
+  ground truth, ablations, reproducible commands). Whether to write the paper is decided
+  on P4's measured results (#116), not before.
+- **Data:** our recordings are released **location-shifted** (geometry kept, real place
+  hidden) under CC-BY-4.0, after written consent from every walker (#90, #99).
+- **Open source:** MIT code. The weights' and tiles' licenses get audited before v1.0
+  (#114).
+
+## Accuracy targets
+
+"Complete accuracy" written down as numbers. Dead reckoning always drifts; the goal is
+a stated drift per distance, with uncertainty that can be shown to be honest.
+
+| Metric | Target |
+|---|---|
+| Drift on surveyed indoor loops | **< 2%** of distance, hand *and* pocket |
+| RTE over 60 s | ≤ 1.5 m |
+| Coverage @ 1σ | 0.68 ± 0.05, per carry position |
+| NIS / NEES | within chi-square bounds, every channel |
+| Public benchmarks (OxIOD, RoNIN) | competitive with published RoNIN/TLIO ATE |
+| Inference | < 10 ms laptop; measured on-device in P6 |
+
+Definitions and truth-source rules: [EVALUATION.md](EVALUATION.md).
+
+---
+
+## Phases
+
+| Phase | Goal | Exit criterion | Issues |
+|---|---|---|---|
+| **P0 Reset** | Truthful repo, privacy fix, known bugs | Docs match code; golden run location-shifted; GPS course update gated; one ENU origin | #87 #88 #89 #90 #91 |
+| **P1 One pipeline** | `DeadReckoner` used by eval and gateway; real truth in eval | Golden run → report with all baselines; offline == replay parity test green | #92 #93 #94 #95 #96 #97 #37 |
+| **P2 Ground truth & data** | Surveyed loops, dataset loaders, recording campaign | ≥ 10 h own data, 6 walkers × hand/pocket/bag; ≥ 3 surveyed loops; RoNIN loader real | #98 #99 #100 #101 #9 #14 #15 #17 #22 |
+| **P3 Model accuracy** | Fine-tune on own data + RoNIN; calibrated σ | Coverage 0.68 ± 0.05 per carry on held-out data; beats PDR on every held-out set | #26 #102 #103 #104 |
+| **P4 Fusion accuracy** | Tune on validation data; mag and AHRS heading live | Fused beats model-only on ATE and RTE; NIS/NEES in bounds; drift < 2% on loops; last strict xfail closed | #105 #106 #19 #59 #66 |
+| **P5 Live system (laptop)** | Gateway and web show the real thing | GPS-off walk on a surveyed loop, live drift < 2%, auto post-run report | #107 #108 #109 |
+| **P6 On-device** | Standalone Android app | ONNX Runtime Android + Kotlin ESKF matching Python on shared fixtures; no laptop | #110 #111 #112 |
+| **P7 Open-source v1.0** | Release for outside users | Contributor docs, license audit, model card, dataset DOI, tagged v1.0 | #113 #114 #115 |
+| **P8 Research (optional)** | Paper go/no-go after P4 | Benchmark tables, ablations, arXiv preprint → IPIN / MDPI Sensors | #116 |
+
+P0 and P2's data collection can start in parallel; P1 blocks P4 and P5. P6 starts only
+once P4 has numbers worth putting on a phone.
+
+## Owners
+
+Unchanged from the hackathon (see [CONTRIBUTING.md](../CONTRIBUTING.md)). The heaviest
+load per phase:
+
+| Phase | Lead |
+|---|---|
+| P0, P5 (gateway), P6 (Android), P7 | Harsh |
+| P1, P4 | Sikruti, with Sristee |
+| P2, P3, P8 | Sumedha |
+| P5 (web), P6 (map) | Tanmay, Akshit |
+
+---
+
+## Tracking
+
+- **GitHub milestones P0–P8** mirror the table above; every issue carries one.
+- **The xfail ledger is still the burndown.** Every unimplemented acceptance criterion
+  is a `strict=True` xfail test naming its owner. Implementing it makes the test XPASS,
+  which turns CI red until the marker is deleted, so "done" can't be claimed without
+  the test agreeing.
+- **Results go in [EVALUATION.md](EVALUATION.md)'s results log**, with their config.
+  Never delete a row.
+
+---
+
+## History (SIH 2026 hackathon, 27–29 Aug 2026)
+
+The original milestones, kept as they stood at the end of the hackathon. GitHub
+milestones M0–M5 are closed; their still-open issues moved into P0–P8. Some statuses
+below were already stale at the time (for example, golden-run replay landed in #72), and
+the "why the demo didn't work" table above supersedes the M3/M4 "done" claims for the
+integrated system.
+
+### M0 — Harness and time
 
 **Target: the harness and the clocks are trusted.**
 
@@ -37,7 +139,7 @@ a timing-alignment check, all passing.
 
 ---
 
-## M1 — Baselines and AHRS
+### M1 — Baselines and AHRS
 
 **Target: PDR under 10% drift; the magnetometer gate demonstrably fires.**
 
@@ -60,7 +162,7 @@ without corrupting heading.
 
 ---
 
-## M2 — Learned velocity
+### M2 — Learned velocity
 
 **Target: drift under 5%, calibrated sigma, inference under 10 ms.**
 
@@ -93,7 +195,7 @@ calibrated at roughly 68% within 1σ **and** inference is under budget.
 
 ---
 
-## M3 — ESKF fusion
+### M3 — ESKF fusion
 
 **Target: drift 3–5%, NIS consistent on every channel.**
 
@@ -111,7 +213,7 @@ and a 10 s stop produces zero position creep.
 
 ---
 
-## M4 — Hardened live demo
+### M4 — Hardened live demo
 
 **Target: the headline number holds live, offline.**
 
@@ -131,7 +233,7 @@ visibly lag turns.
 
 ---
 
-## M5 — Stretch, in priority order
+### M5 — Stretch, in priority order
 
 Gated on the core chain hitting its metrics. These are demo enhancers, **not
 dependencies** — that gating is what stops the project ending with six half-built
@@ -141,16 +243,3 @@ features instead of one that works.
 2. Full on-device ONNX inference — no laptop in the loop
 3. Multiple carry positions demoed back to back
 4. Ellipse snap-on-reacquire when GPS is toggled back on at the end
-
----
-
-## Tracking
-
-- **GitHub Milestones** M0–M5 mirror these sections; every issue carries one.
-- **The xfail ledger is the burndown.** Every unimplemented acceptance criterion is a
-  `strict=True` xfail test naming its milestone and owner. Implementing it makes the
-  test XPASS, which turns CI red until the marker is deleted — so "done" cannot be
-  claimed without the test agreeing. `ci-python.yml` posts the remaining count per owner
-  on every run.
-- **Slipping is fine; silent slipping is not.** If a milestone is going to move, say so
-  in the group chat the day you know, not the day it is due.
